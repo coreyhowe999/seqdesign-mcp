@@ -65,17 +65,64 @@ at seq.design; it needs the `jobs:read` scope.
 
 ## Tools
 
-| Tool | What it does |
-|---|---|
-| `list_engines` | Available engines, slugs, per-run pricing |
-| `get_engine` | One engine's parameter schema |
-| `get_job` | Status, progress, outcome, accepted-design count |
-| `get_results` | Per-design metric rows |
-| `list_structures` | Structure records with download URLs, no coordinates |
-| `get_structure` | Coordinate text for one design, gunzipped, ready to render |
+Twelve tools. Two of them spend money and say so in their annotations; the rest
+are reads.
 
-All six are reads and declare `readOnlyHint`, which is what lets a published page
-`watchTool` them and lets the shell cache results.
+| Tool | | What it does |
+|---|---|---|
+| `list_engines` | | 23 engines, with each one's hotspot dialect and target forms |
+| `get_engine` | | Full schema, with the numbering dialect and chain convention hoisted to the top |
+| `estimate_cost` | | What a run would cost. No key needed, spends nothing |
+| `get_pricing` | | The whole rate card. No key needed |
+| `list_jobs` | | Recent jobs with status and cost |
+| `get_job` | | One job. Read `finished`, not `terminal` |
+| `submit_design` | **$** | Queue a run. Estimates first and reports the figure |
+| `cancel_job` | **$** | Stop a run. Work already done is still billed |
+| `get_results` | UI | Distributions, consensus ranking, and the design table |
+| `list_structures` | | Structure records, no coordinates |
+| `get_structure` | UI | Coordinates for one design, gunzipped |
+| `get_credits` | | Balance and the per-key spend caps |
+
+Nothing under `/v1/keys` is exposed. A read of that endpoint succeeds with no
+key-management scope, so if the write paths are equally ungated a leaked key
+could mint itself an uncapped replacement.
+
+## What the model sees, and what the view gets
+
+Every result splits in two. A small summary goes to the model in `content` and
+`structuredContent`; the bulk — 984 design rows, a protein's coordinates —
+rides in result `_meta`, which the MCP Apps spec forwards to the view and keeps
+out of model context.
+
+In practice: 200 designs is 5 KB to the model and 200 full rows to the widget.
+Sequences never appear in the summary at all, including the consensus block,
+whose `design_key` field *is* the raw peptide sequence upstream.
+
+## Views
+
+Two widget resources, served as MCP Apps at `ui://seqdesign/designs/v1` and
+`ui://seqdesign/structure/v1`:
+
+- **Design pool** — score distributions, a scatter of any two live metrics, and
+  a sortable table. Which metrics are "live" comes from the platform's own read
+  on them, not a guess: the dataframe says which an engine did not produce,
+  which are unreliable, and which compare across engines.
+- **Structure** — 3Dmol with a clickable per-chain sequence and the cross-chain
+  interface computed in the browser from heavy-atom contacts at 4.5 Å.
+
+Both declare `_meta.ui.resourceUri` **and** the deprecated flat
+`_meta["ui/resourceUri"]`. Anthropic's SDK writes both; a nested-only
+declaration silently shows no widget on any host still reading the old key.
+Both also declare `visibility: ["model","app"]`, because claude.ai swaps to a
+sandbox file pointer above ~150,000 characters and the widget then never
+hydrates — fetch-on-demand from the view is the documented way out, and
+`["model"]` alone forecloses it.
+
+Widgets render on mobile, Claude Desktop, ChatGPT and VS Code. On claude.ai web
+with a custom connector they currently fall back to text
+([claude-ai-mcp#61](https://github.com/anthropics/claude-ai-mcp/issues/61)),
+which is why `skills/seqdesign-viewer/` still ships: it publishes an artifact
+that calls the same connector and works there today.
 
 ## Develop
 
