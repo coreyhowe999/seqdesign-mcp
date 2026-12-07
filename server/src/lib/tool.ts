@@ -23,6 +23,24 @@ export interface ToolOutput {
   payload?: Record<string, unknown>;
 }
 
+/**
+ * `full: true` copies the payload into structuredContent as well.
+ *
+ * Needed because the two view mechanisms read different fields. An MCP App
+ * widget receives the whole CallToolResult including `_meta`; a published
+ * artifact calling the connector sees only `structuredContent` and never
+ * `_meta`. So a page that renders through the artifact path has to ask for the
+ * payload explicitly — and an assistant reading the same tool should not, since
+ * it puts every row in the conversation.
+ */
+export const FULL_PARAM = {
+  full: {
+    type: 'boolean',
+    description:
+      'Also return the full payload (rows, or coordinates) in structuredContent. Set this when a viewer is calling the tool directly and needs the data to draw. Leave it off when an assistant is reading the result: it puts the entire payload into the conversation.',
+  },
+};
+
 export interface UiBinding {
   /** `ui://seqdesign/<name>/v<n>` */
   resourceUri: string;

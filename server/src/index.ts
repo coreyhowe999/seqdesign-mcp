@@ -23,8 +23,25 @@ import { resultTools } from './tools/results.ts';
 import { accountTools } from './tools/account.ts';
 import { UI_RESOURCES } from './ui/index.ts';
 
-const PROTOCOL_VERSION = '2026-07-28';
-const SERVER_VERSION = '0.2.0';
+/**
+ * Protocol negotiation: echo back what the client asked for when we can speak
+ * it, rather than announcing our own newest. Announcing a version the host does
+ * not know gets the whole connector rejected with "protocol version is not
+ * supported" and no tools load at all — which is a total outage, not a
+ * degradation. Every method this server implements (initialize, tools/*,
+ * resources/*) is stable across all of these.
+ */
+const SUPPORTED = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const DEFAULT_PROTOCOL = '2025-06-18';
+const SERVER_VERSION = '0.2.1';
+
+function negotiate(requested: unknown): string {
+  const want = typeof requested === 'string' ? requested : '';
+  if (SUPPORTED.includes(want)) return want;
+  // Unknown version: answer with the widely-implemented baseline rather than
+  // something newer the caller may not accept.
+  return DEFAULT_PROTOCOL;
+}
 
 const TOOLS: ToolDef[] = [
   ...catalogTools,
@@ -76,7 +93,7 @@ async function handleRpc(msg: Json, auth: Auth): Promise<Json | null> {
   switch (method) {
     case 'initialize':
       return rpcResult(id, {
-        protocolVersion: PROTOCOL_VERSION,
+        protocolVersion: negotiate(params?.protocolVersion),
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
         serverInfo: { name: 'seq.design', title: 'seq.design', version: SERVER_VERSION },
         instructions:
@@ -118,7 +135,8 @@ async function handleRpc(msg: Json, auth: Auth): Promise<Json | null> {
       }
 
       try {
-        const out = await tool.handler((params?.arguments ?? {}) as Json, auth);
+        const args = (params?.arguments ?? {}) as Json;
+        const out = await tool.handler(args, auth);
         const meta: Json = {};
         if (tool.ui) {
           meta.ui = { resourceUri: tool.ui.resourceUri, visibility: tool.ui.visibility };
@@ -128,9 +146,15 @@ async function handleRpc(msg: Json, auth: Auth): Promise<Json | null> {
         // is forwarded to the view and is not added to model context.
         if (out.payload) meta['seqdesign/payload'] = out.payload;
 
+        // An artifact calling this connector sees structuredContent only, never
+        // _meta, so `full` is how a viewer asks for the data it has to draw.
+        const structured = args.full === true && out.payload
+          ? { ...out.summary, payload: out.payload }
+          : out.summary;
+
         return rpcResult(id, {
           content: [{ type: 'text', text: JSON.stringify(out.summary) }],
-          structuredContent: out.summary,
+          structuredContent: structured,
           ...(Object.keys(meta).length ? { _meta: meta } : {}),
         });
       } catch (e) {
@@ -181,7 +205,7 @@ export default {
         {
           ok: true,
           version: SERVER_VERSION,
-          protocol: PROTOCOL_VERSION,
+          protocols: SUPPORTED,
           tools: TOOLS.length,
           resources: UI_RESOURCES.length,
           upstream: UPSTREAM,

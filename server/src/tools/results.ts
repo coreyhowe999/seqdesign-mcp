@@ -15,7 +15,7 @@
  */
 import { call, downloadText } from '../lib/upstream.ts';
 import { ToolError, capExceeded } from '../lib/errors.ts';
-import { type ToolDef, obj, str, int, optInt, scrub, describe } from '../lib/tool.ts';
+import { type ToolDef, obj, str, int, optInt, scrub, describe, FULL_PARAM } from '../lib/tool.ts';
 
 /** `/dataframe` caps at 500 rows per page. */
 export const PAGE_MAX = 500;
@@ -113,6 +113,7 @@ export const resultTools: ToolDef[] = [
         limit: int(`Rows to read. Default 500, which is the API maximum per page.`, { minimum: 1, maximum: PAGE_MAX }),
         offset: int('Offset for paging through a job with more rows than one page.', { minimum: 0 }),
         top: int('How many ranked designs to name in the summary. Default 10.', { minimum: 1, maximum: 50 }),
+        ...FULL_PARAM,
       },
       ['job_id'],
     ),
